@@ -311,6 +311,10 @@ public class InterfazServidorGUI extends JFrame {
         boton.setPreferredSize(new Dimension(200, 40));
         boton.setCursor(new Cursor(Cursor.HAND_CURSOR));
 
+        // *** CORRECCIÓN CRÍTICA PARA MACOS ***
+        boton.setOpaque(true);
+        boton.setContentAreaFilled(true);
+
         // Efecto hover
         boton.addMouseListener(new java.awt.event.MouseAdapter() {
             public void mouseEntered(java.awt.event.MouseEvent evt) {
@@ -323,6 +327,7 @@ public class InterfazServidorGUI extends JFrame {
 
         return boton;
     }
+
 
     private void iniciarActualizacion() {
         timerActualizacion = new Timer(500, e -> actualizarInterfaz());

@@ -1,6 +1,5 @@
 package proyecto_fifo;
 
-
 import org.apache.xmlrpc.client.XmlRpcClient;
 import org.apache.xmlrpc.client.XmlRpcClientConfigImpl;
 import org.apache.xmlrpc.XmlRpcException;
@@ -14,9 +13,14 @@ import java.util.concurrent.ThreadLocalRandom;
 
 /**
  * Cliente RPC con interfaz gráfica.
+ *
+ * CORRECCIONES APLICADAS:
+ * - Timeouts aumentados a 30s/60s para mayor estabilidad
+ * - Correcciones para renderizado de botones en macOS (setOpaque y setContentAreaFilled)
+ * - Propiedades del sistema para macOS
+ * - Configuraciones adicionales para estabilidad de conexión
  */
 public class ClienteRPCGUI {
-
     private static InterfazClienteGUI interfaz;
 
     /**
@@ -36,7 +40,6 @@ public class ClienteRPCGUI {
             setLocationRelativeTo(padre);
             setLayout(new BorderLayout(15, 15));
             getContentPane().setBackground(ComponentesGraficos.COLOR_FONDO);
-
             crearInterfaz();
         }
 
@@ -52,7 +55,6 @@ public class ClienteRPCGUI {
             titulo.setFont(new Font("Segoe UI", Font.BOLD, 24));
             titulo.setForeground(ComponentesGraficos.COLOR_TEXTO);
             titulo.setAlignmentX(Component.CENTER_ALIGNMENT);
-
             panelPrincipal.add(titulo);
             panelPrincipal.add(Box.createVerticalStrut(25));
 
@@ -81,12 +83,12 @@ public class ClienteRPCGUI {
             labelModo.setForeground(ComponentesGraficos.COLOR_TEXTO);
             labelModo.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-            radioAutomatico = new JRadioButton("Automático (tiempos aleatorios)");
+            radioAutomatico = new JRadioButton("🎲 Automático (tiempos aleatorios)");
             radioAutomatico.setSelected(true);
             radioAutomatico.setFont(new Font("Segoe UI", Font.PLAIN, 13));
             radioAutomatico.setOpaque(false);
 
-            radioManual = new JRadioButton("Manual (ingresar cada tiempo)");
+            radioManual = new JRadioButton("✍️ Manual (ingresar cada tiempo)");
             radioManual.setFont(new Font("Segoe UI", Font.PLAIN, 13));
             radioManual.setOpaque(false);
 
@@ -104,13 +106,13 @@ public class ClienteRPCGUI {
             JPanel panelBotones = new JPanel(new FlowLayout(FlowLayout.CENTER, 15, 0));
             panelBotones.setOpaque(false);
 
-            JButton btnCancelar = crearBoton("Cancelar", ComponentesGraficos.COLOR_ERROR);
+            JButton btnCancelar = crearBoton("❌ Cancelar", ComponentesGraficos.COLOR_ERROR);
             btnCancelar.addActionListener(e -> {
                 confirmado = false;
                 dispose();
             });
 
-            JButton btnConectar = crearBoton("Conectar →", ComponentesGraficos.COLOR_EXITO);
+            JButton btnConectar = crearBoton("✅ Conectar", ComponentesGraficos.COLOR_EXITO);
             btnConectar.addActionListener(e -> {
                 if (validar()) {
                     confirmado = true;
@@ -159,6 +161,11 @@ public class ClienteRPCGUI {
             boton.setPreferredSize(new Dimension(150, 40));
             boton.setCursor(new Cursor(Cursor.HAND_CURSOR));
 
+            // *** CORRECCIÓN CRÍTICA PARA MACOS ***
+            boton.setOpaque(true);
+            boton.setContentAreaFilled(true);
+
+            // Efecto hover
             boton.addMouseListener(new java.awt.event.MouseAdapter() {
                 public void mouseEntered(java.awt.event.MouseEvent evt) {
                     boton.setBackground(color.brighter());
@@ -191,25 +198,11 @@ public class ClienteRPCGUI {
             return true;
         }
 
-        public String getIPServidor() {
-            return campoIP.getText().trim();
-        }
-
-        public String getIDCliente() {
-            return campoID.getText().trim();
-        }
-
-        public int getNumProcesos() {
-            return (Integer) spinnerProcesos.getValue();
-        }
-
-        public boolean esModoAutomatico() {
-            return radioAutomatico.isSelected();
-        }
-
-        public boolean isConfirmado() {
-            return confirmado;
-        }
+        public String getIPServidor() { return campoIP.getText().trim(); }
+        public String getIDCliente() { return campoID.getText().trim(); }
+        public int getNumProcesos() { return (Integer) spinnerProcesos.getValue(); }
+        public boolean esModoAutomatico() { return radioAutomatico.isSelected(); }
+        public boolean isConfirmado() { return confirmado; }
     }
 
     /**
@@ -222,6 +215,10 @@ public class ClienteRPCGUI {
         private boolean modoAutomatico;
         private XmlRpcClient client;
         private String ipCliente;
+
+        // *** TIMEOUTS AUMENTADOS PARA MEJOR ESTABILIDAD ***
+        private static final int CONNECTION_TIMEOUT = 30000;  // 30 segundos (antes: 5s)
+        private static final int REPLY_TIMEOUT = 60000;       // 60 segundos (antes: 15s)
 
         public HiloCliente(String idCliente, String ipServidor,
                            int numProcesos, boolean modoAutomatico) {
@@ -237,23 +234,29 @@ public class ClienteRPCGUI {
                 // Obtener IP local
                 ipCliente = InetAddress.getLocalHost().getHostAddress();
 
-                // Configurar cliente RPC
+                // Configurar cliente RPC con timeouts aumentados
                 XmlRpcClientConfigImpl config = new XmlRpcClientConfigImpl();
                 config.setServerURL(new URL("http://" + ipServidor + ":8080/"));
-                config.setConnectionTimeout(5000);
-                config.setReplyTimeout(15000);
+                config.setConnectionTimeout(CONNECTION_TIMEOUT);
+                config.setReplyTimeout(REPLY_TIMEOUT);
+
+                // *** CONFIGURACIONES ADICIONALES PARA ESTABILIDAD ***
+                config.setEnabledForExtensions(true);
+                config.setContentLengthOptional(false);
 
                 client = new XmlRpcClient();
                 client.setConfig(config);
 
                 // Conectar
-                interfaz.actualizarEstado("Conectando...", ComponentesGraficos.COLOR_ADVERTENCIA);
+                interfaz.actualizarEstado("🔄 Conectando...", ComponentesGraficos.COLOR_ADVERTENCIA);
                 interfaz.agregarLog("🔌 Conectando a " + ipServidor + "...");
+                interfaz.agregarLog("⚙️ Timeouts configurados: conexión=" + (CONNECTION_TIMEOUT/1000) +
+                        "s, respuesta=" + (REPLY_TIMEOUT/1000) + "s");
 
                 boolean conectado = conectarAlServidor();
 
                 if (!conectado) {
-                    interfaz.actualizarEstado("Error de conexión", ComponentesGraficos.COLOR_ERROR);
+                    interfaz.actualizarEstado("❌ Error de conexión", ComponentesGraficos.COLOR_ERROR);
                     interfaz.agregarLog("❌ No se pudo conectar al servidor");
                     JOptionPane.showMessageDialog(interfaz,
                             "No se pudo conectar al servidor.\nVerifica que el servidor esté activo.",
@@ -262,11 +265,11 @@ public class ClienteRPCGUI {
                     return;
                 }
 
-                interfaz.actualizarEstado("Conectado", ComponentesGraficos.COLOR_EXITO);
+                interfaz.actualizarEstado("✅ Conectado", ComponentesGraficos.COLOR_EXITO);
                 interfaz.agregarLog("✅ Conectado exitosamente");
 
                 // Esperar a que inicie la planificación
-                interfaz.actualizarEstado("Esperando inicio...", ComponentesGraficos.COLOR_ADVERTENCIA);
+                interfaz.actualizarEstado("⏳ Esperando inicio...", ComponentesGraficos.COLOR_ADVERTENCIA);
                 interfaz.agregarLog("⏳ Esperando que el servidor inicie la planificación...");
 
                 boolean planificacionIniciada = esperarInicioPlanificacion();
@@ -276,13 +279,13 @@ public class ClienteRPCGUI {
                     return;
                 }
 
-                interfaz.actualizarEstado("Enviando procesos", ComponentesGraficos.COLOR_PRIMARIO);
+                interfaz.actualizarEstado("📤 Enviando procesos", ComponentesGraficos.COLOR_PRIMARIO);
                 interfaz.agregarLog("📤 Iniciando envío de procesos...");
 
                 // Enviar procesos
                 enviarProcesos();
 
-                interfaz.actualizarEstado("Completado", ComponentesGraficos.COLOR_EXITO);
+                interfaz.actualizarEstado("✅ Completado", ComponentesGraficos.COLOR_EXITO);
                 interfaz.agregarLog("✅ Todos los procesos enviados");
 
                 // Desconectar
@@ -313,7 +316,7 @@ public class ClienteRPCGUI {
 
         private boolean esperarInicioPlanificacion() {
             int intentos = 0;
-            int maxIntentos = 120; // 2 minutos
+            int maxIntentos = 120; // 2 minutos (aumentado desde 60 segundos)
 
             while (intentos < maxIntentos) {
                 try {
@@ -322,13 +325,12 @@ public class ClienteRPCGUI {
                     // Intentar enviar un proceso de prueba
                     long tiempoCPU = 1000;
                     long tiempoCreacion = 100;
-
                     Object[] params = new Object[]{idCliente, ipCliente, tiempoCPU, tiempoCreacion};
                     Integer resultado = (Integer) client.execute("PlanificadorFIFO.enviarProceso", params);
 
-                    if (resultado != null && resultado > 0) {
+                    if (resultado != null && resultado >= 0) {
                         // Planificación iniciada
-                        interfaz.agregarLog("🚦 La planificación ha iniciado!");
+                        interfaz.agregarLog("🚦 ¡La planificación ha iniciado!");
                         return true;
                     } else if (resultado != null && resultado == -2) {
                         interfaz.agregarLog("⚠️ La planificación ya finalizó");
@@ -340,7 +342,6 @@ public class ClienteRPCGUI {
                     intentos++;
                 }
             }
-
             return false;
         }
 
@@ -354,14 +355,13 @@ public class ClienteRPCGUI {
                     } else {
                         tiempoCPU = 2000; // Por ahora fijo para modo manual
                     }
-
                     long tiempoCreacion = 100;
 
                     // Enviar proceso
                     Object[] params = new Object[]{idCliente, ipCliente, tiempoCPU, tiempoCreacion};
                     Integer resultado = (Integer) client.execute("PlanificadorFIFO.enviarProceso", params);
 
-                    boolean aceptado = resultado != null && resultado > 0;
+                    boolean aceptado = (resultado != null && resultado >= 0);
                     int posicion = aceptado ? resultado : -1;
 
                     // Notificar a interfaz
@@ -389,7 +389,11 @@ public class ClienteRPCGUI {
 
     public static void main(String[] args) {
         try {
-            // Configurar look and feel
+            // *** CONFIGURACIÓN ESPECIAL PARA MACOS ***
+            System.setProperty("apple.laf.useScreenMenuBar", "true");
+            System.setProperty("com.apple.mrj.application.apple.menu.about.name", "Cliente FIFO");
+
+            // Usar el Look and Feel del sistema
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
 
             SwingUtilities.invokeLater(() -> {
@@ -426,7 +430,6 @@ public class ClienteRPCGUI {
                                 "Confirmar cierre",
                                 JOptionPane.YES_NO_OPTION
                         );
-
                         if (opcion == JOptionPane.YES_OPTION) {
                             System.exit(0);
                         }

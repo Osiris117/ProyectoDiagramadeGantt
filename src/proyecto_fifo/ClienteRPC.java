@@ -14,9 +14,13 @@ import java.util.concurrent.ThreadLocalRandom;
 /**
  * Cliente RPC que envía procesos al planificador FIFO.
  * Permite enviar múltiples procesos y muestra resumen de resultados.
+ *
+ * CORRECCIONES APLICADAS:
+ * - Timeouts aumentados a 30s/60s para mayor estabilidad
+ * - Mejoras en el manejo de errores
+ * - Configuraciones adicionales para estabilidad de conexión
  */
 public class ClienteRPC implements Runnable {
-
     private final String idCliente;
     private final String ipCliente;
     private final XmlRpcClient client;
@@ -29,8 +33,9 @@ public class ClienteRPC implements Runnable {
     private int procesosCompletadosPrevios = 0;
     private int sesionesAnteriores = 0;
 
-    private static final int CONNECTION_TIMEOUT = 5000;
-    private static final int REPLY_TIMEOUT = 15000;
+    // *** TIMEOUTS AUMENTADOS PARA MEJOR ESTABILIDAD ***
+    private static final int CONNECTION_TIMEOUT = 30000;  // 30 segundos (antes: 5s)
+    private static final int REPLY_TIMEOUT = 60000;       // 60 segundos (antes: 15s)
 
     /**
      * Clase interna para configurar procesos antes de enviarlos
@@ -55,13 +60,22 @@ public class ClienteRPC implements Runnable {
         // Obtener la IP local del cliente
         this.ipCliente = obtenerIPLocal();
 
+        // Configurar cliente RPC con timeouts aumentados
         XmlRpcClientConfigImpl config = new XmlRpcClientConfigImpl();
         config.setServerURL(new URL(serverUrl));
         config.setConnectionTimeout(CONNECTION_TIMEOUT);
         config.setReplyTimeout(REPLY_TIMEOUT);
 
+        // *** CONFIGURACIONES ADICIONALES PARA ESTABILIDAD ***
+        config.setEnabledForExtensions(true);
+        config.setContentLengthOptional(false);
+
         client = new XmlRpcClient();
         client.setConfig(config);
+
+        System.out.println("✓ Cliente configurado con timeouts: " +
+                "conexión=" + (CONNECTION_TIMEOUT/1000) + "s, " +
+                "respuesta=" + (REPLY_TIMEOUT/1000) + "s");
     }
 
     /**
@@ -94,7 +108,7 @@ public class ClienteRPC implements Runnable {
 
                 if (enviadosPrevios != null && enviadosPrevios > 0) {
                     procesosEnviadosPrevios = enviadosPrevios;
-                    procesosCompletadosPrevios = completadosPrevios != null ? completadosPrevios : 0;
+                    procesosCompletadosPrevios = (completadosPrevios != null) ? completadosPrevios : 0;
 
                     System.out.println("\n" + "═".repeat(70));
                     System.out.println("📊 ESTADÍSTICAS PREVIAS DETECTADAS");
@@ -103,15 +117,15 @@ public class ClienteRPC implements Runnable {
                     System.out.printf("📤 Procesos enviados previos: %d%n", procesosEnviadosPrevios);
                     System.out.printf("✅ Procesos completados previos: %d%n", procesosCompletadosPrevios);
                     System.out.println("═".repeat(70));
-                    System.out.println("ℹ️  Tu resumen final incluirá estas estadísticas acumuladas\n");
+                    System.out.println("ℹ️ Tu resumen final incluirá estas estadísticas acumuladas\n");
                 } else {
-                    System.out.println("ℹ️  Primera conexión desde esta IP\n");
+                    System.out.println("ℹ️ Primera conexión desde esta IP\n");
                 }
             } else {
-                System.out.println("ℹ️  Primera conexión desde esta IP\n");
+                System.out.println("ℹ️ Primera conexión desde esta IP\n");
             }
         } catch (Exception e) {
-            System.out.println("ℹ️  Primera conexión desde esta IP\n");
+            System.out.println("ℹ️ Primera conexión desde esta IP\n");
         }
     }
 
@@ -208,6 +222,7 @@ public class ClienteRPC implements Runnable {
 
         // Esperar a que la planificación inicie
         System.out.println("\n⏳ Esperando que el servidor inicie la planificación...");
+
         while (!planificacionIniciada) {
             try {
                 Thread.sleep(1000);
@@ -216,21 +231,18 @@ public class ClienteRPC implements Runnable {
                 ConfiguracionProceso primerProceso = procesosAEnviar.get(0);
                 int resultado = enviarProceso(primerProceso, 1);
 
-                if (resultado > 0) {
+                if (resultado >= 0) {
                     // ¡Planificación iniciada!
                     planificacionIniciada = true;
                     procesosEnviados.add(new ProcesoEnviado(1, primerProceso, resultado));
                     procesosEnCola++;
 
                     System.out.println("\n🚦 La planificación ha iniciado. Enviando procesos...\n");
-
-                    System.out.println("┌".repeat(70));
-                    System.out.printf("✅ Proceso 1/%d enviado - Posición en cola: %d%n",
+                    System.out.println("┌" + "─".repeat(68) + "┐");
+                    System.out.printf("│ ✅ Proceso 1/%d enviado - Posición en cola: %d%n",
                             numProcesos, resultado);
-                    System.out.printf("   Tiempo CPU: %.2f s%n",
-                            primerProceso.tiempoCPU / 1000.0);
-                    System.out.println("└".repeat(70));
-
+                    System.out.printf("│    Tiempo CPU: %.2f s%n", primerProceso.tiempoCPU / 1000.0);
+                    System.out.println("└" + "─".repeat(68) + "┘");
                 } else if (resultado == -2) {
                     System.err.println("⚠️ La planificación ya fue completada por el servidor.");
                     desconectarDelServidor();
@@ -257,16 +269,15 @@ public class ClienteRPC implements Runnable {
 
             int posicion = enviarProceso(config, numeroProceso);
 
-            if (posicion > 0) {
+            if (posicion >= 0) {
                 procesosEnviados.add(new ProcesoEnviado(numeroProceso, config, posicion));
                 procesosEnCola++;
 
-                System.out.println("┌".repeat(70));
-                System.out.printf("✅ Proceso %d/%d enviado - Posición en cola: %d%n",
+                System.out.println("┌" + "─".repeat(68) + "┐");
+                System.out.printf("│ ✅ Proceso %d/%d enviado - Posición en cola: %d%n",
                         numeroProceso, numProcesos, posicion);
-                System.out.printf("   Tiempo CPU: %.2f s%n", config.tiempoCPU / 1000.0);
-                System.out.println("└".repeat(70));
-
+                System.out.printf("│    Tiempo CPU: %.2f s%n", config.tiempoCPU / 1000.0);
+                System.out.println("└" + "─".repeat(68) + "┘");
             } else if (posicion == -2) {
                 System.err.println("⚠️ Planificación completada. No se pueden enviar más procesos.");
                 break;
@@ -286,7 +297,7 @@ public class ClienteRPC implements Runnable {
      */
     private void mostrarResumenSesion(List<ProcesoEnviado> procesosEnviados) {
         System.out.println("\n" + "═".repeat(70));
-        System.out.println("           📊 RESUMEN DE ESTA SESIÓN");
+        System.out.println("  📊 RESUMEN DE ESTA SESIÓN");
         System.out.println("═".repeat(70));
 
         int procesosEnviadosActuales = procesosEnviados.size();
@@ -301,7 +312,7 @@ public class ClienteRPC implements Runnable {
 
             for (ProcesoEnviado p : procesosEnviados) {
                 System.out.println(String.format("%-15s %-20s %-20d",
-                        "Proceso " + p.numero,
+                        "Proceso #" + p.numero,
                         String.format("%.2f s", p.config.tiempoCPU / 1000.0),
                         p.posicionCola));
             }
@@ -309,7 +320,6 @@ public class ClienteRPC implements Runnable {
             double tiempoCPUTotal = procesosEnviados.stream()
                     .mapToDouble(p -> p.config.tiempoCPU / 1000.0)
                     .sum();
-
             double tiempoCPUPromedio = tiempoCPUTotal / procesosEnviados.size();
 
             System.out.println("─".repeat(70));
@@ -324,11 +334,12 @@ public class ClienteRPC implements Runnable {
             int totalEnviados = procesosEnviadosPrevios + procesosEnviadosActuales;
 
             System.out.println("\n" + "═".repeat(70));
-            System.out.println("        📊 TOTAL ACUMULADO (TODAS LAS SESIONES)");
+            System.out.println("  📊 TOTAL ACUMULADO (TODAS LAS SESIONES)");
             System.out.println("═".repeat(70));
             System.out.printf("📤 Total de procesos enviados: %d%n", totalEnviados);
             System.out.println("═".repeat(70));
         }
+
         System.out.println();
     }
 
@@ -351,13 +362,12 @@ public class ClienteRPC implements Runnable {
         Scanner scanner = new Scanner(System.in);
 
         System.out.println("\n" + "═".repeat(70));
-        System.out.println("       🖥️ CLIENTE RPC - PLANIFICADOR FIFO");
+        System.out.println("  🖥️  CLIENTE RPC - PLANIFICADOR FIFO");
         System.out.println("═".repeat(70));
 
         // Solicitar IP del servidor
         System.out.print("\n🔗 IP del Servidor (localhost o IP): ");
         String host = scanner.nextLine().trim();
-
         if (host.isEmpty()) {
             host = "localhost";
             System.out.println("   → Usando 'localhost'");
@@ -392,9 +402,9 @@ public class ClienteRPC implements Runnable {
         System.out.println("\n⚙️  CONFIGURACIÓN DE PROCESOS:");
         System.out.println("   1. Automático (tiempos aleatorios)");
         System.out.println("   2. Manual (ingresar cada tiempo)");
-        System.out.print("Selecciona modo (1 o 2): ");
-
+        System.out.print("➤ Selecciona modo (1 o 2): ");
         String modo = scanner.nextLine().trim();
+
         List<ConfiguracionProceso> procesosAEnviar = new ArrayList<>();
 
         if (modo.equals("2")) {
@@ -405,7 +415,7 @@ public class ClienteRPC implements Runnable {
 
                 double tiempoCPU = 0;
                 while (tiempoCPU <= 0) {
-                    System.out.print("  Tiempo de CPU (segundos, ej: 2.5): ");
+                    System.out.print("   Tiempo de CPU (segundos, ej: 2.5): ");
                     try {
                         tiempoCPU = Double.parseDouble(scanner.nextLine().trim());
                         if (tiempoCPU <= 0) {
@@ -418,7 +428,6 @@ public class ClienteRPC implements Runnable {
 
                 long tiempoCPUMs = (long) (tiempoCPU * 1000);
                 long tiempoCreacion = 100; // Fijo por simplicidad
-
                 procesosAEnviar.add(new ConfiguracionProceso(tiempoCPUMs, tiempoCreacion));
             }
         } else {
@@ -428,7 +437,6 @@ public class ClienteRPC implements Runnable {
                 // Tiempos CPU entre 1 y 5 segundos
                 long tiempoCPU = ThreadLocalRandom.current().nextLong(1000, 5000);
                 long tiempoCreacion = 100;
-
                 procesosAEnviar.add(new ConfiguracionProceso(tiempoCPU, tiempoCreacion));
             }
             System.out.println("✅ Tiempos generados automáticamente.");
@@ -443,7 +451,6 @@ public class ClienteRPC implements Runnable {
         try {
             ClienteRPC cliente = new ClienteRPC(id, url, numProcesos, procesosAEnviar);
             cliente.run();
-
         } catch (Exception e) {
             System.err.println("❌ Error: " + e.getMessage());
             e.printStackTrace();

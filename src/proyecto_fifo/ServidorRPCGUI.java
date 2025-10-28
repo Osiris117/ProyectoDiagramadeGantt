@@ -4,7 +4,6 @@ import org.apache.xmlrpc.webserver.WebServer;
 import org.apache.xmlrpc.server.XmlRpcServer;
 import org.apache.xmlrpc.server.PropertyHandlerMapping;
 import org.apache.xmlrpc.server.RequestProcessorFactoryFactory;
-import org.apache.xmlrpc.server.RequestProcessorFactoryFactory.RequestProcessorFactory;
 import org.apache.xmlrpc.XmlRpcRequest;
 import javax.swing.*;
 import java.awt.*;
@@ -15,9 +14,13 @@ import java.util.List;
 
 /**
  * Servidor RPC con interfaz gráfica para visualización en tiempo real.
+ *
+ * CORRECCIONES APLICADAS:
+ * - Correcciones para renderizado de botones en macOS (setOpaque y setContentAreaFilled)
+ * - Propiedades del sistema para macOS
+ * - Corrección del error de genéricos en RequestProcessorFactoryFactory
  */
 public class ServidorRPCGUI {
-
     private static final int PUERTO = 8080;
     private static PlanificadorFIFOGUI planificador;
     private static InterfazServidorGUI interfaz;
@@ -27,7 +30,6 @@ public class ServidorRPCGUI {
      * Planificador con notificaciones a la interfaz gráfica
      */
     static class PlanificadorFIFOGUI extends PlanificadorFIFO {
-
         @Override
         public synchronized boolean conectarCliente(String idCliente, String ipCliente) {
             boolean resultado = super.conectarCliente(idCliente, ipCliente);
@@ -41,7 +43,6 @@ public class ServidorRPCGUI {
         public synchronized int enviarProceso(String idCliente, String ipCliente,
                                               long tiempoCPU, long tiempoCreacion) {
             int resultado = super.enviarProceso(idCliente, ipCliente, tiempoCPU, tiempoCreacion);
-
             if (resultado > 0 && interfaz != null) {
                 // Buscar el proceso recién agregado
                 List<Proceso> terminados = getProcesosTerminados();
@@ -56,7 +57,6 @@ public class ServidorRPCGUI {
                 );
                 interfaz.notificarProcesoRecibido(procesoTemp);
             }
-
             return resultado;
         }
 
@@ -96,30 +96,29 @@ public class ServidorRPCGUI {
      */
     private static String obtenerIpDeRed() {
         String mejorIP = "localhost";
-
         try {
             Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
             while (interfaces.hasMoreElements()) {
                 NetworkInterface iface = interfaces.nextElement();
-
                 if (iface.isLoopback() || !iface.isUp())
                     continue;
 
                 String nombreIface = iface.getName().toLowerCase();
-
                 Enumeration<InetAddress> addresses = iface.getInetAddresses();
+
                 while(addresses.hasMoreElements()) {
                     InetAddress addr = addresses.nextElement();
-
                     if (addr.getHostAddress().contains(".") && !addr.isLoopbackAddress()) {
                         String ip = addr.getHostAddress();
 
+                        // Priorizar interfaces físicas WiFi/Ethernet
                         if (nombreIface.contains("wlan") || nombreIface.contains("wifi") ||
                                 nombreIface.contains("wireless") || nombreIface.contains("en0") ||
                                 nombreIface.contains("eth0")) {
                             return ip;
                         }
 
+                        // Evitar adaptadores virtuales
                         if (!ip.startsWith("192.168.56.") && !ip.startsWith("172.20.")) {
                             mejorIP = ip;
                         } else if (mejorIP.equals("localhost")) {
@@ -131,7 +130,6 @@ public class ServidorRPCGUI {
         } catch (Exception e) {
             System.err.println("Error al obtener IP: " + e.getMessage());
         }
-
         return mejorIP;
     }
 
@@ -145,13 +143,15 @@ public class ServidorRPCGUI {
         // Configurar servidor XML-RPC
         webServer = new WebServer(PUERTO);
         XmlRpcServer xmlRpcServer = webServer.getXmlRpcServer();
-
         PropertyHandlerMapping phm = new PropertyHandlerMapping();
 
+        // *** CORRECCIÓN DEL ERROR DE GENÉRICOS ***
+        // Patrón Singleton: garantiza que todos los clientes usan la misma instancia
         RequestProcessorFactoryFactory factoryFactory = new RequestProcessorFactoryFactory() {
             @Override
-            public RequestProcessorFactory getRequestProcessorFactory(Class pClass) {
-                return new RequestProcessorFactory() {
+            @SuppressWarnings("rawtypes")
+            public RequestProcessorFactoryFactory.RequestProcessorFactory getRequestProcessorFactory(Class pClass) {
+                return new RequestProcessorFactoryFactory.RequestProcessorFactory() {
                     @Override
                     public Object getRequestProcessor(XmlRpcRequest pRequest) {
                         return planificador;
@@ -162,7 +162,6 @@ public class ServidorRPCGUI {
 
         phm.setRequestProcessorFactoryFactory(factoryFactory);
         phm.addHandler("PlanificadorFIFO", PlanificadorFIFO.class);
-
         xmlRpcServer.setHandlerMapping(phm);
 
         webServer.start();
@@ -219,9 +218,9 @@ public class ServidorRPCGUI {
         labelIP.setFont(new Font("Segoe UI", Font.BOLD, 14));
         labelIP.setForeground(ComponentesGraficos.COLOR_PRIMARIO);
 
-        JLabel labelInstruccion = new JLabel("<html><div style='text-align: center;'>" +
-                "Los clientes deben usar esta IP para conectarse<br/>" +
-                "(o 'localhost' si están en la misma computadora)</div></html>");
+        JLabel labelInstruccion = new JLabel("<html><center>" +
+                "Los clientes deben usar esta IP para conectarse<br>" +
+                "(o 'localhost' si están en la misma computadora)</center></html>");
         labelInstruccion.setFont(new Font("Segoe UI", Font.PLAIN, 12));
         labelInstruccion.setForeground(ComponentesGraficos.COLOR_TEXTO_CLARO);
         labelInstruccion.setAlignmentX(Component.CENTER_ALIGNMENT);
@@ -245,6 +244,11 @@ public class ServidorRPCGUI {
         btnContinuar.setPreferredSize(new Dimension(200, 45));
         btnContinuar.setMaximumSize(new Dimension(200, 45));
         btnContinuar.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        // *** CORRECCIÓN CRÍTICA PARA MACOS ***
+        btnContinuar.setOpaque(true);
+        btnContinuar.setContentAreaFilled(true);
+
         btnContinuar.addActionListener(e -> dialogo.dispose());
 
         panelPrincipal.add(btnContinuar);
@@ -255,6 +259,10 @@ public class ServidorRPCGUI {
 
     public static void main(String[] args) {
         try {
+            // *** CONFIGURACIÓN ESPECIAL PARA MACOS ***
+            System.setProperty("apple.laf.useScreenMenuBar", "true");
+            System.setProperty("com.apple.mrj.application.apple.menu.about.name", "Servidor FIFO");
+
             // Configurar look and feel
             UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName());
 
